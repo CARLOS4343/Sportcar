@@ -1,101 +1,326 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+import 'package:page_view_dot_indicator/page_view_dot_indicator.dart';
+
 import 'package:sportcar/componentes/cartao_comentario.dart';
 import 'package:sportcar/componentes/cartao_detalhes_produto.dart';
 import 'package:sportcar/componentes/controles_usuario.dart';
 import 'package:sportcar/gerenciador_estado.dart';
-import 'package:page_view_dot_indicator/page_view_dot_indicator.dart';
-import 'package:toast/toast.dart';
-import 'package:provider/provider.dart';
+import 'package:sportcar/servicos/api.dart';
 
 class Detalhes extends StatefulWidget {
   const Detalhes({super.key});
 
   @override
-  State<StatefulWidget> createState() {
-    return _DetalhesState();
-  }
+  State<Detalhes> createState() => _DetalhesState();
 }
 
 class _DetalhesState extends State<Detalhes> {
   dynamic _produto;
 
   List<dynamic> _comentarios = [];
-  bool _carregandoComentarios = false;
 
+  bool _carregandoProduto = true;
+  bool _carregandoComentarios = false;
   bool _curtiu = false;
+  bool _carregandoFavorito = false;
+
+  String? _erro;
+  String? _tokenProcessado;
+  int? _idProcessado;
 
   final TextEditingController _controladorNovoComentario =
       TextEditingController();
-  final ScrollController _controladorListaProdutos = ScrollController();
+
+  final ScrollController _controladorListaProdutos =
+      ScrollController();
 
   late PageController _controladorSlides;
-  late int _slideSelecionado;
+  int _slideSelecionado = 0;
 
   @override
   void initState() {
     super.initState();
 
-    ToastContext().init(context);
+    _controladorSlides = PageController(initialPage: 0);
 
-    _iniciarSlides();
     _carregarProduto();
     _carregarComentarios();
   }
 
-  void _iniciarSlides() {
-    _slideSelecionado = 0;
-    _controladorSlides = PageController(initialPage: _slideSelecionado);
+  @override
+  void dispose() {
+    _controladorNovoComentario.dispose();
+    _controladorListaProdutos.dispose();
+    _controladorSlides.dispose();
+    super.dispose();
   }
 
-  Future<dynamic> _acessarProduto(int idProduto) async {
-    final String conteudo = await rootBundle.loadString(
-      "recursos/jsons/produtos.json",
-    );
-    final dynamic dicionario = await json.decode(conteudo);
+  Future<void> _carregarProduto() async {
+    final int idProduto = estadoApp.idProduto;
+    final String? token = estadoApp.token;
 
-    final produto = dicionario["produtos"].firstWhere(
-      (p) => p["_id"] == idProduto,
-    );
+    _idProcessado = idProduto;
+    _tokenProcessado = token;
 
-    return produto;
-  }
+    setState(() {
+      _carregandoProduto = true;
+      _erro = null;
+    });
 
-  void _carregarProduto() {
-    _acessarProduto(estadoApp.idProduto).then(
-      (produto) => {
+    try {
+      dynamic resposta;
+
+      if (token != null) {
+        // Usuário autenticado recebe os detalhes técnicos.
+        resposta = await Api.get(
+          '/carros/$idProduto/detalhes-tecnicos',
+          token: token,
+        );
+      } else {
+        // Visitante recebe somente as informações públicas.
+        resposta = await Api.get('/carros/$idProduto');
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        _produto = resposta;
+        _carregandoProduto = false;
+      });
+
+      if (token != null) {
+        await _carregarFavorito();
+      } else {
         setState(() {
-          _produto = produto;
-        }),
-      },
-    );
+          _curtiu = false;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _erro = e.toString().replaceFirst('Exception: ', '');
+        _carregandoProduto = false;
+      });
+    }
   }
 
-  Future<List<dynamic>> _acessarComentarios() async {
-    final String conteudo = await rootBundle.loadString(
-      "recursos/jsons/comentarios.json",
-    );
-    final dynamic dicionario = await json.decode(conteudo);
+  Future<void> _carregarComentarios() async {
+    final int idProduto = estadoApp.idProduto;
 
-    return dicionario["comentarios"];
-  }
-
-  void _carregarComentarios() {
     setState(() {
       _carregandoComentarios = true;
     });
 
-    _acessarComentarios().then((comentarios) {
-      setState(() {
-        _comentarios = comentarios
-            .where((c) => c["productId"] == _produto["_id"])
-            .toList();
+    try {
+      final resposta = await Api.get(
+        '/carros/$idProduto/comentarios',
+      );
 
+      if (!mounted) return;
+
+      setState(() {
+        _comentarios = List<dynamic>.from(resposta);
         _carregandoComentarios = false;
       });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _carregandoComentarios = false;
+      });
+
+      _mostrarMensagem(
+        'Não foi possível carregar os comentários.',
+      );
+    }
+  }
+
+  Future<void> _carregarFavorito() async {
+    final token = estadoApp.token;
+
+    if (token == null) return;
+
+    try {
+      final resposta = await Api.get(
+        '/carros/${estadoApp.idProduto}/favorito',
+        token: token,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _curtiu = resposta['favoritado'] == true;
+
+        if (_produto != null &&
+            _produto['likes'] != null) {
+          _produto['likes'] = resposta['likes'];
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      _mostrarMensagem(
+        'Não foi possível consultar o favorito.',
+      );
+    }
+  }
+
+  Future<void> _alternarFavorito() async {
+    final token = estadoApp.token;
+
+    if (token == null || _carregandoFavorito) return;
+
+    setState(() {
+      _carregandoFavorito = true;
     });
+
+    try {
+      final resposta = await Api.post(
+        '/carros/${estadoApp.idProduto}/favorito',
+        {},
+        token: token,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _curtiu = resposta['favoritado'] == true;
+
+        if (_produto != null) {
+          _produto['likes'] = resposta['likes'];
+        }
+
+        _carregandoFavorito = false;
+      });
+
+      _mostrarMensagem(
+        _curtiu
+            ? 'Obrigado pela avaliação!'
+            : 'Avaliação removida.',
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _carregandoFavorito = false;
+      });
+
+      _mostrarMensagem(
+        'Não foi possível atualizar o favorito.',
+      );
+    }
+  }
+
+  Future<void> _adicionarComentario() async {
+    final token = estadoApp.token;
+    final conteudo = _controladorNovoComentario.text.trim();
+
+    if (token == null) {
+      _mostrarMensagem('Faça login para comentar.');
+      return;
+    }
+
+    if (conteudo.isEmpty) {
+      _mostrarMensagem('Digite um comentário.');
+      return;
+    }
+
+    try {
+      final resposta = await Api.post(
+        '/carros/${estadoApp.idProduto}/comentarios',
+        {
+          'conteudo': conteudo,
+        },
+        token: token,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _comentarios.insert(0, resposta);
+        _controladorNovoComentario.clear();
+      });
+
+      _mostrarMensagem('Comentário adicionado com sucesso!');
+    } catch (e) {
+      if (!mounted) return;
+
+      _mostrarMensagem(
+        'Não foi possível adicionar o comentário: '
+        '${e.toString().replaceFirst('Exception: ', '')}',
+      );
+    }
+  }
+
+  Future<bool> _confirmarExclusao() async {
+    final resultado = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Excluir comentário'),
+          content: const Text(
+            'Deseja realmente apagar este comentário?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('NÃO'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('SIM'),
+            ),
+          ],
+        );
+      },
+    );
+
+    return resultado == true;
+  }
+
+  Future<bool> _excluirComentario(dynamic comentario) async {
+    final token = estadoApp.token;
+
+    if (token == null) return false;
+
+    final idComentario = comentario['_id'];
+
+    try {
+      await Api.delete(
+        '/comentarios/$idComentario',
+        token: token,
+      );
+
+      if (!mounted) return false;
+
+      setState(() {
+        _comentarios.removeWhere(
+          (item) => item['_id'] == idComentario,
+        );
+      });
+
+      _mostrarMensagem('Comentário excluído.');
+
+      return true;
+    } catch (e) {
+      if (!mounted) return false;
+
+      _mostrarMensagem(
+        'Não foi possível excluir o comentário.',
+      );
+
+      return false;
+    }
+  }
+
+  void _mostrarMensagem(String mensagem) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(mensagem)),
+    );
   }
 
   Widget _exibirMensagemComentariosInexistentes() {
@@ -105,7 +330,10 @@ class _DetalhesState extends State<Detalhes> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(Icons.comment, size: 26),
-            Text("não existem comentários", style: TextStyle(fontSize: 16)),
+            Text(
+              'Não existem comentários',
+              style: TextStyle(fontSize: 16),
+            ),
           ],
         ),
       ),
@@ -113,123 +341,97 @@ class _DetalhesState extends State<Detalhes> {
   }
 
   Widget _exibirComentarios() {
-    return _carregandoComentarios
-        ? Center(child: CircularProgressIndicator())
-        : Expanded(
-            child: ListView.builder(
-              controller: _controladorListaProdutos,
-              scrollDirection: Axis.vertical,
-              physics: const AlwaysScrollableScrollPhysics(),
-              shrinkWrap: true,
-              itemCount: _comentarios.length,
-              itemBuilder: (context, index) {
-                final comentario = _comentarios[index];
-                bool usuarioLogadoComentou =
-                    estadoApp.usuario != null &&
-                    estadoApp.usuario!.email == comentario["user"]["email"];
+    if (_carregandoComentarios) {
+      return const Expanded(
+        child: Center(
+          child: CircularProgressIndicator(),
+        ),
+      );
+    }
 
-                return SizedBox(
-                  height: 90,
-                  child: Dismissible(
-                    key: UniqueKey(),
-                    direction: usuarioLogadoComentou
-                        ? DismissDirection.endToStart
-                        : DismissDirection.none,
-                    background: Container(
-                      alignment: Alignment.centerRight,
-                      child: const Padding(
-                        padding: EdgeInsets.only(right: 12.0),
-                        child: Icon(Icons.delete, color: Colors.red),
-                      ),
-                    ),
-                    child: CartaoComentario(
-                      comentario: comentario,
-                      somenteLeitura: !usuarioLogadoComentou,
-                    ),
-                    confirmDismiss: (direction) async {
-                      return await showDialog(
-                        context: context,
-                        builder: (BuildContext context) {
-                          return AlertDialog(
-                            content: const Text("Deseja apagar o comentário?"),
-                            actions: [
-                              TextButton(
-                                onPressed: () =>
-                                    Navigator.of(context).pop(false),
-                                child: const Text("NÃO"),
-                              ),
-                              TextButton(
-                                onPressed: () =>
-                                    Navigator.of(context).pop(true),
-                                child: const Text("SIM"),
-                              ),
-                            ],
-                          );
-                        },
-                      );
-                    },
-                    onDismissed: (direction) {
-                      setState(() {
-                        _comentarios.removeAt(index);
-                      });
-                    },
+    if (_comentarios.isEmpty) {
+      return _exibirMensagemComentariosInexistentes();
+    }
+
+    return Expanded(
+      child: ListView.builder(
+        controller: _controladorListaProdutos,
+        physics: const AlwaysScrollableScrollPhysics(),
+        itemCount: _comentarios.length,
+        itemBuilder: (context, index) {
+          final comentario = _comentarios[index];
+
+          final usuarioLogadoComentou =
+              estadoApp.usuario != null &&
+              estadoApp.usuario!.email ==
+                  comentario['user']['email'];
+
+          return SizedBox(
+            height: 90,
+            child: Dismissible(
+              key: ValueKey(comentario['_id']),
+              direction: usuarioLogadoComentou
+                  ? DismissDirection.endToStart
+                  : DismissDirection.none,
+              background: Container(
+                alignment: Alignment.centerRight,
+                child: const Padding(
+                  padding: EdgeInsets.only(right: 12),
+                  child: Icon(
+                    Icons.delete,
+                    color: Colors.red,
                   ),
-                );
+                ),
+              ),
+              confirmDismiss: (direction) async {
+                final confirmou = await _confirmarExclusao();
+
+                if (!confirmou) return false;
+
+                return await _excluirComentario(comentario);
               },
+              child: CartaoComentario(
+                comentario: comentario,
+                somenteLeitura: !usuarioLogadoComentou,
+              ),
             ),
           );
-  }
-
-  void _adicionarComentario(String conteudo) {
-    setState(() {
-      _comentarios.insert(0, {
-        "_id": _comentarios.length + 1,
-        "productId": _produto["_id"],
-        "user": {
-          "userId": "1",
-          "email": estadoApp.usuario?.email,
-          "name": estadoApp.usuario?.nome,
         },
-        "datetime": DateTime.now().toString(),
-        "content": conteudo,
-      });
-    });
-
-    Toast.show(
-      "comentário adicionado",
-      duration: Toast.lengthLong,
-      gravity: Toast.bottom,
-    );
-  }
-
-  void _onCurtiuDescurtiu() {
-    setState(() {
-      _curtiu = !_curtiu;
-    });
-
-    Toast.show(
-      _curtiu ? "obrigado pela avaliação" : "avaliação removida",
-      duration: Toast.lengthLong,
-      gravity: Toast.bottom,
+      ),
     );
   }
 
   Widget _exibirProduto() {
-    bool usuarioLogado = estadoApp.usuario != null;
+    final usuarioLogado = estadoApp.usuario != null;
+
+    final nomeFabricante =
+        _produto['company']?['name']?.toString() ?? 'Fabricante';
+
+    final imagem =
+        _produto['product']?['image']?.toString();
 
     return Scaffold(
-      resizeToAvoidBottomInset: false,
+      resizeToAvoidBottomInset: true,
       appBar: AppBar(
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
         title: Row(
           children: [
             Row(
               children: [
-                Image.asset("recursos/imagens/logo.jpeg", width: 38),
+                Image.asset(
+                  'recursos/imagens/logo.jpeg',
+                  width: 38,
+                  errorBuilder: (context, error, stackTrace) {
+                    return const Icon(Icons.directions_car);
+                  },
+                ),
                 Padding(
-                  padding: const EdgeInsets.only(left: 10.0, bottom: 5.0),
+                  padding: const EdgeInsets.only(
+                    left: 10,
+                    bottom: 5,
+                  ),
                   child: Text(
-                    _produto["company"]["name"],
+                    nomeFabricante,
                     style: const TextStyle(fontSize: 15),
                   ),
                 ),
@@ -240,7 +442,10 @@ class _DetalhesState extends State<Detalhes> {
               onTap: () {
                 estadoApp.exibirProdutos();
               },
-              child: const Icon(Icons.arrow_back, size: 30),
+              child: const Icon(
+                Icons.arrow_back,
+                size: 30,
+              ),
             ),
           ],
         ),
@@ -253,7 +458,7 @@ class _DetalhesState extends State<Detalhes> {
             child: Stack(
               children: [
                 PageView.builder(
-                  itemCount: 3,
+                  itemCount: 1,
                   controller: _controladorSlides,
                   onPageChanged: (slide) {
                     setState(() {
@@ -262,10 +467,20 @@ class _DetalhesState extends State<Detalhes> {
                   },
                   itemBuilder: (context, pagePosition) {
                     return Image.asset(
-                    _produto["product"]["image"] ?? "recursos/imagens/rolls.webp",
-                    fit: BoxFit.cover,
-                    width: double.infinity,
-                  );
+                      imagem ?? 'recursos/imagens/rolls.webp',
+                      fit: BoxFit.cover,
+                      width: double.infinity,
+                      errorBuilder: (context, error, stackTrace) {
+                        return Container(
+                          color: Colors.black12,
+                          width: double.infinity,
+                          child: const Icon(
+                            Icons.directions_car,
+                            size: 90,
+                          ),
+                        );
+                      },
+                    );
                   },
                 ),
                 Align(
@@ -274,9 +489,8 @@ class _DetalhesState extends State<Detalhes> {
                     produto: _produto,
                     usuarioCurtiu: _curtiu,
                     usuarioLogado: usuarioLogado,
-
-                    onCurtiu: _onCurtiuDescurtiu,
-                    onDescurtiu: _onCurtiuDescurtiu,
+                    onCurtiu: _alternarFavorito,
+                    onDescurtiu: _alternarFavorito,
                   ),
                 ),
               ],
@@ -286,9 +500,9 @@ class _DetalhesState extends State<Detalhes> {
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: PageViewDotIndicator(
               currentItem: _slideSelecionado,
-              count: 3,
+              count: 1,
               unselectedColor: Colors.black26,
-              selectedColor: Colors.blue,
+              selectedColor: Colors.green,
               duration: const Duration(milliseconds: 200),
               boxShape: BoxShape.circle,
             ),
@@ -296,39 +510,33 @@ class _DetalhesState extends State<Detalhes> {
           CartaoDetalhesProduto(produto: _produto),
           const Center(
             child: Text(
-              "Comentários",
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+              'Comentários',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 14,
+              ),
             ),
           ),
-          usuarioLogado
-              ? Padding(
-                  padding: const EdgeInsets.all(6.0),
-                  child: TextField(
-                    controller: _controladorNovoComentario,
-                    keyboardType: TextInputType.text,
-                    decoration: InputDecoration(
-                      enabledBorder: const OutlineInputBorder(
-                        borderSide: BorderSide(
-                          color: Colors.black87,
-                          width: 0.0,
-                        ),
-                      ),
-                      border: const OutlineInputBorder(),
-                      hintStyle: const TextStyle(fontSize: 14),
-                      hintText: 'Digite aqui seu comentário...',
-                      suffixIcon: GestureDetector(
-                        onTap: () {
-                          _adicionarComentario(_controladorNovoComentario.text);
-                        },
-                        child: const Icon(Icons.send, color: Colors.black87),
-                      ),
+          if (usuarioLogado)
+            Padding(
+              padding: const EdgeInsets.all(6),
+              child: TextField(
+                controller: _controladorNovoComentario,
+                keyboardType: TextInputType.text,
+                decoration: InputDecoration(
+                  border: const OutlineInputBorder(),
+                  hintText: 'Digite aqui seu comentário...',
+                  suffixIcon: IconButton(
+                    onPressed: _adicionarComentario,
+                    icon: const Icon(
+                      Icons.send,
+                      color: Colors.black87,
                     ),
                   ),
-                )
-              : const SizedBox.shrink(),
-          _comentarios.isNotEmpty
-              ? _exibirComentarios()
-              : _exibirMensagemComentariosInexistentes(),
+                ),
+              ),
+            ),
+          _exibirComentarios(),
         ],
       ),
     );
@@ -336,19 +544,69 @@ class _DetalhesState extends State<Detalhes> {
 
   @override
   Widget build(BuildContext context) {
-    final bool usuarioLogado =
-    context.watch<GerenciadorEstado>().usuarioLogado;
-    Widget detalhes = SizedBox.expand(
-      child: Container(
-        color: Colors.white,
-        child: const Center(child: CircularProgressIndicator()),
-      ),
-    );
+    final estado = context.watch<GerenciadorEstado>();
 
-    if (_produto != null) {
-      detalhes = _exibirProduto();
+    // Recarrega os dados quando o usuário entra ou sai da conta.
+    // Assim, os detalhes técnicos acompanham o estado da autenticação.
+    if (_tokenProcessado != estado.token ||
+        _idProcessado != estado.idProduto) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _carregarProduto();
+          _carregarComentarios();
+        }
+      });
     }
 
-    return detalhes;
+    if (_carregandoProduto) {
+      return const Scaffold(
+        body: Center(
+          child: CircularProgressIndicator(),
+        ),
+      );
+    }
+
+    if (_erro != null) {
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('Detalhes do carro'),
+        ),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.error_outline,
+                  color: Colors.red,
+                  size: 48,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  _erro!,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 16),
+                ElevatedButton(
+                  onPressed: _carregarProduto,
+                  child: const Text('Tentar novamente'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (_produto == null) {
+      return const Scaffold(
+        body: Center(
+          child: Text('Carro não encontrado.'),
+        ),
+      );
+    }
+
+    return _exibirProduto();
   }
 }

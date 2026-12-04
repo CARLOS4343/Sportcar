@@ -3,6 +3,7 @@ import 'package:sportcar/gerenciador_estado.dart';
 import 'package:sportcar/telas/detalhes.dart';
 import 'package:sportcar/telas/produtos.dart';
 import 'package:provider/provider.dart';
+import 'package:sportcar/servicos/teste_api.dart';
 
 void main() {
   runApp(const Sportcar());
@@ -45,6 +46,10 @@ class TelaPrincipal extends StatefulWidget {
 
 class _TelaPrincipalState extends State<TelaPrincipal> {
   @override
+void initState() {
+  super.initState();
+  TesteApi.verificarConexao();
+}
   Widget build(BuildContext context) {
     estadoApp = context.watch<GerenciadorEstado>();
 
