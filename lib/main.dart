@@ -50,6 +50,7 @@ void initState() {
   super.initState();
   TesteApi.verificarConexao();
 }
+  @override
   Widget build(BuildContext context) {
     estadoApp = context.watch<GerenciadorEstado>();
 

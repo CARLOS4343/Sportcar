@@ -1,29 +1,19 @@
-# Miscellaneous
-*.class
-*.log
-*.pyc
-*.swp
+# Sistema e editores
 .DS_Store
-.atom/
-.build/
-.buildlog/
+Thumbs.db
+*.swp
+*.log
 .history
-.svn/
-.swiftpm/
-migrate_working_dir/
-
-# IntelliJ related
+.vscode/
+.idea/
 *.iml
 *.ipr
 *.iws
-.idea/
 
-# The .vscode folder contains launch configuration and tasks you configure in
-# VS Code which you may wish to be included in version control, so this line
-# is commented out by default.
-#.vscode/
+# Extensões do VS Code que criam arquivos no projeto
+.github/modernize/
 
-# Flutter/Dart/Pub related
+# Flutter e Dart
 **/doc/api/
 **/ios/Flutter/.last_build_id
 .dart_tool/
@@ -32,14 +22,35 @@ migrate_working_dir/
 .pub/
 /build/
 /coverage/
-
-# Symbolication related
 app.*.symbols
-
-# Obfuscation related
 app.*.map.json
+migrate_working_dir/
 
-# Android Studio will place build artifacts here
+# Android
 /android/app/debug
 /android/app/profile
 /android/app/release
+/android/build/
+/android/app/build/
+*.apk
+*.aab
+
+# Outros ambientes de build
+*.class
+.atom/
+.build/
+.buildlog/
+.svn/
+.swiftpm/
+
+# Python (serviços do back-end)
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Segredos e configurações locais
+.env
+*.keystore
+*.jks
+key.properties

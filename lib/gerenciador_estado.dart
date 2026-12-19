@@ -1,10 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:sportcar/usuario.dart';
+import 'package:sportcar/servicos/api.dart';
 import 'package:sportcar/servicos/autenticacao_servico.dart';
 
 enum EmExibicao { telaProdutos, telaDetalhes }
 
 class GerenciadorEstado extends ChangeNotifier {
+  GerenciadorEstado() {
+    // Se o token expirar, volta a ser visitante.
+    Api.aoExpirarSessao = () {
+      if (_token != null) logout();
+    };
+  }
+
   // Navegação
   EmExibicao _exibicao = EmExibicao.telaProdutos;
   EmExibicao get exibicao => _exibicao;
@@ -35,21 +43,9 @@ class GerenciadorEstado extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Login já existente (mantido)
-  void login(Usuario? usuario) {
-    _usuario = usuario;
-    notifyListeners();
-  }
-
-  // Login real pela API
-  Future<void> loginComApi({
-    required String email,
-    required String senha,
-  }) async {
-    final resposta = await AutenticacaoServico.login(
-      email: email,
-      senha: senha,
-    );
+  // Login pela conta escolhida
+  Future<void> loginComApi({required String email}) async {
+    final resposta = await AutenticacaoServico.login(email: email);
 
     final dadosUsuario = resposta['usuario'];
 

@@ -1,45 +1,88 @@
 services:
-  db:
-    image: mysql:8.4
-    container_name: sportcar_mysql
-    restart: unless-stopped
-    environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
-      MYSQL_DATABASE: ${MYSQL_DATABASE}
-      MYSQL_USER: ${MYSQL_USER}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+  usuarios:
+    build: ./dockerfiles/python
+    container_name: sportcar_usuarios
+    hostname: usuarios
+    restart: always
     volumes:
-      - sportcar_dados:/var/lib/mysql
+      - ./usuarios:/servico
+    command: python3 /servico/usuarios.py
+    environment:
+      - CHAVE_JWT=sportcar_chave_de_desenvolvimento
     ports:
-      - "3307:3306"
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "mysqladmin",
-          "ping",
-          "-h",
-          "localhost",
-          "-uroot",
-          "-p${MYSQL_ROOT_PASSWORD}"
-        ]
-      interval: 10s
-      timeout: 5s
-      retries: 10
+      - "6006:5000"
+    depends_on:
+      - banco
 
-  api:
+  carros:
+    build: ./dockerfiles/python
+    container_name: sportcar_carros
+    hostname: carros
+    restart: always
+    volumes:
+      - ./carros:/servico
+    command: python3 /servico/carros.py
+    environment:
+      - CHAVE_JWT=sportcar_chave_de_desenvolvimento
+    ports:
+      - "6001:5000"
+    depends_on:
+      - banco
+      - favoritos
+
+  comentarios:
+    build: ./dockerfiles/python
+    container_name: sportcar_comentarios
+    hostname: comentarios
+    restart: always
+    volumes:
+      - ./comentarios:/servico
+    command: python3 /servico/comentarios.py
+    environment:
+      - CHAVE_JWT=sportcar_chave_de_desenvolvimento
+    ports:
+      - "6002:5000"
+    depends_on:
+      - banco
+
+  favoritos:
+    build: ./dockerfiles/python
+    container_name: sportcar_favoritos
+    hostname: favoritos
+    restart: always
+    volumes:
+      - ./favoritos:/servico
+    command: python3 /servico/favoritos.py
+    environment:
+      - CHAVE_JWT=sportcar_chave_de_desenvolvimento
+    ports:
+      - "6003:5000"
+    depends_on:
+      - banco
+
+  banco:
+    image: mysql:8.4
+    container_name: sportcar_banco
+    hostname: banco
+    restart: always
+    ports:
+      - "6004:3306"
+    volumes:
+      - sportcar_banco:/var/lib/mysql
+      - ./sportcar.sql:/docker-entrypoint-initdb.d/sportcar.sql
+    environment:
+      - MYSQL_ROOT_PASSWORD=admin
+      - MYSQL_DATABASE=sportcar
+
+  arquivos:
     build:
       context: .
-      dockerfile: dockerfiles/API.Dockerfile
-    container_name: sportcar_api
-    restart: unless-stopped
-    env_file:
-      - .env
+      dockerfile: dockerfiles/nginx/Dockerfile
+    container_name: sportcar_arquivos
+    hostname: arquivos
+    restart: always
     ports:
-      - "8000:8000"
-    depends_on:
-      db:
-        condition: service_healthy
+      - "6005:80"
 
 volumes:
-  sportcar_dados:
+  sportcar_banco:

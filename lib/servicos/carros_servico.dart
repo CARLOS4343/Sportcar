@@ -46,17 +46,4 @@ static Future<Map<String, dynamic>> listar({
 
     return Map<String, dynamic>.from(resposta);
   }
-
-  static Future<Map<String, dynamic>> cadastrar(
-    Map<String, dynamic> dados,
-    String token,
-  ) async {
-    final resposta = await Api.post(
-      '/carros',
-      dados,
-      token: token,
-    );
-
-    return Map<String, dynamic>.from(resposta);
-  }
 }

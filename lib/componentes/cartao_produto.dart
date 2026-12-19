@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:sportcar/gerenciador_estado.dart';
+import 'package:sportcar/servicos/api.dart';
+import 'package:sportcar/servicos/formatos.dart';
 
 class CartaoProduto extends StatelessWidget {
   final dynamic produto;
@@ -25,8 +27,8 @@ class CartaoProduto extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Imagem do carro: todos podem visualizar.
-            Image.asset(
-              produtoInfo["image"] ?? "recursos/imagens/rolls.webp",
+            Image.network(
+              Api.urlArquivo(produtoInfo["image"]?.toString() ?? ""),
               width: double.infinity,
               height: 200,
               fit: BoxFit.cover,
@@ -59,6 +61,8 @@ class CartaoProduto extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: Text(
                 produtoInfo["name"]?.toString() ?? "Nome não disponível",
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
@@ -73,6 +77,8 @@ class CartaoProduto extends StatelessWidget {
                 child: Text(
                   produtoInfo["description"]?.toString() ??
                       "Descrição não disponível",
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 14),
                 ),
               ),
@@ -84,6 +90,8 @@ class CartaoProduto extends StatelessWidget {
                 child: Text(
                   produtoInfo["description"]?.toString() ??
                       "Descrição não disponível",
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 13),
                 ),
               ),
@@ -105,7 +113,7 @@ class CartaoProduto extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 child: Text(
-                  "Preço: R\$ ${produtoInfo["price"] ?? "Não informado"}",
+                  "Preço: ${formatarPreco(produtoInfo["price"])}",
                   style: const TextStyle(
                     fontWeight: FontWeight.bold,
                   ),

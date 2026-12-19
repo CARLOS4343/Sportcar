@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:sportcar/servicos/formatos.dart';
 
 class ControlesUsuario extends StatelessWidget {
   final dynamic produto;
@@ -44,7 +45,7 @@ class ControlesUsuario extends StatelessWidget {
         IconButton(
           onPressed: () {
             final texto =
-                '${produto["product"]["name"]} por R\$ ${produto["product"]["price"].toString()} disponível no Melhores Marcas.\n\n\nBaixe o Melhores Marcas na PlayStore!';
+                '${produto["product"]["name"]} por ${formatarPreco(produto["product"]["price"])} disponível no SportCar.\n\nBaixe o SportCar!';
             SharePlus.instance.share(
               ShareParams(title: "Sportcar", text: texto),
             );

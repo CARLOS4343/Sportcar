@@ -22,6 +22,12 @@ class _DetalhesState extends State<Detalhes> {
 
   bool _carregandoProduto = true;
   bool _carregandoComentarios = false;
+
+  // Lazy-loading dos comentários
+  static const int _comentariosPorPagina = 5;
+  int _ultimoComentario = 0;
+  bool _temMaisComentarios = false;
+  bool _carregandoMaisComentarios = false;
   bool _curtiu = false;
   bool _carregandoFavorito = false;
 
@@ -43,6 +49,14 @@ class _DetalhesState extends State<Detalhes> {
     super.initState();
 
     _controladorSlides = PageController(initialPage: 0);
+
+    // Perto do fim da tela, busca a próxima página de comentários.
+    _controladorListaProdutos.addListener(() {
+      final posicao = _controladorListaProdutos.position;
+      if (posicao.maxScrollExtent - posicao.pixels < 200) {
+        _carregarMaisComentarios();
+      }
+    });
 
     _carregarProduto();
     _carregarComentarios();
@@ -111,17 +125,21 @@ class _DetalhesState extends State<Detalhes> {
 
     setState(() {
       _carregandoComentarios = true;
+      _ultimoComentario = 0;
+      _temMaisComentarios = false;
     });
 
     try {
       final resposta = await Api.get(
-        '/carros/$idProduto/comentarios',
+        '/carros/$idProduto/comentarios?ultimo_id=0&limite=$_comentariosPorPagina',
       );
 
       if (!mounted) return;
 
       setState(() {
-        _comentarios = List<dynamic>.from(resposta);
+        _comentarios = List<dynamic>.from(resposta['comentarios'] ?? []);
+        _ultimoComentario = resposta['ultimo_id'] ?? 0;
+        _temMaisComentarios = resposta['tem_mais'] == true;
         _carregandoComentarios = false;
       });
     } catch (e) {
@@ -134,6 +152,45 @@ class _DetalhesState extends State<Detalhes> {
       _mostrarMensagem(
         'Não foi possível carregar os comentários.',
       );
+    }
+  }
+
+  // Próxima página de comentários.
+  Future<void> _carregarMaisComentarios() async {
+    if (_carregandoComentarios ||
+        _carregandoMaisComentarios ||
+        !_temMaisComentarios) {
+      return;
+    }
+
+    final int idProduto = estadoApp.idProduto;
+
+    setState(() {
+      _carregandoMaisComentarios = true;
+    });
+
+    try {
+      final resposta = await Api.get(
+        '/carros/$idProduto/comentarios'
+        '?ultimo_id=$_ultimoComentario&limite=$_comentariosPorPagina',
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _comentarios.addAll(List<dynamic>.from(resposta['comentarios'] ?? []));
+        _ultimoComentario = resposta['ultimo_id'] ?? _ultimoComentario;
+        _temMaisComentarios = resposta['tem_mais'] == true;
+        _carregandoMaisComentarios = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _carregandoMaisComentarios = false;
+      });
+
+      _mostrarMensagem('Não foi possível carregar mais comentários.');
     }
   }
 
@@ -162,7 +219,8 @@ class _DetalhesState extends State<Detalhes> {
       if (!mounted) return;
 
       _mostrarMensagem(
-        'Não foi possível consultar o favorito.',
+        'Não foi possível consultar o favorito: '
+        '${e.toString().replaceFirst('Exception: ', '')}',
       );
     }
   }
@@ -208,7 +266,8 @@ class _DetalhesState extends State<Detalhes> {
       });
 
       _mostrarMensagem(
-        'Não foi possível atualizar o favorito.',
+        'Não foi possível atualizar o favorito: '
+        '${e.toString().replaceFirst('Exception: ', '')}',
       );
     }
   }
@@ -324,10 +383,10 @@ class _DetalhesState extends State<Detalhes> {
   }
 
   Widget _exibirMensagemComentariosInexistentes() {
-    return const Expanded(
+    return const Padding(
+      padding: EdgeInsets.all(24),
       child: Center(
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(Icons.comment, size: 26),
             Text(
@@ -342,7 +401,8 @@ class _DetalhesState extends State<Detalhes> {
 
   Widget _exibirComentarios() {
     if (_carregandoComentarios) {
-      return const Expanded(
+      return const Padding(
+        padding: EdgeInsets.all(24),
         child: Center(
           child: CircularProgressIndicator(),
         ),
@@ -353,10 +413,10 @@ class _DetalhesState extends State<Detalhes> {
       return _exibirMensagemComentariosInexistentes();
     }
 
-    return Expanded(
-      child: ListView.builder(
-        controller: _controladorListaProdutos,
-        physics: const AlwaysScrollableScrollPhysics(),
+    // A lista rola junto com a tela inteira.
+    final lista = ListView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
         itemCount: _comentarios.length,
         itemBuilder: (context, index) {
           final comentario = _comentarios[index];
@@ -366,9 +426,7 @@ class _DetalhesState extends State<Detalhes> {
               estadoApp.usuario!.email ==
                   comentario['user']['email'];
 
-          return SizedBox(
-            height: 90,
-            child: Dismissible(
+          return Dismissible(
               key: ValueKey(comentario['_id']),
               direction: usuarioLogadoComentou
                   ? DismissDirection.endToStart
@@ -394,10 +452,25 @@ class _DetalhesState extends State<Detalhes> {
                 comentario: comentario,
                 somenteLeitura: !usuarioLogadoComentou,
               ),
-            ),
           );
         },
-      ),
+    );
+
+    return Column(
+      children: [
+        lista,
+        if (_carregandoMaisComentarios)
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: CircularProgressIndicator(color: Colors.green),
+          )
+        else if (_temMaisComentarios)
+          TextButton(
+            onPressed: _carregarMaisComentarios,
+            child: const Text('Ver mais comentários'),
+          ),
+        const SizedBox(height: 16),
+      ],
     );
   }
 
@@ -407,8 +480,10 @@ class _DetalhesState extends State<Detalhes> {
     final nomeFabricante =
         _produto['company']?['name']?.toString() ?? 'Fabricante';
 
-    final imagem =
-        _produto['product']?['image']?.toString();
+    final List<String> imagens = List<String>.from(
+      _produto['product']?['images'] ?? [],
+    );
+    if (imagens.isEmpty) imagens.add('');
 
     return Scaffold(
       resizeToAvoidBottomInset: true,
@@ -450,15 +525,15 @@ class _DetalhesState extends State<Detalhes> {
           ],
         ),
       ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      body: ListView(
+        controller: _controladorListaProdutos,
         children: [
           SizedBox(
             height: 230,
             child: Stack(
               children: [
                 PageView.builder(
-                  itemCount: 1,
+                  itemCount: imagens.length,
                   controller: _controladorSlides,
                   onPageChanged: (slide) {
                     setState(() {
@@ -466,8 +541,8 @@ class _DetalhesState extends State<Detalhes> {
                     });
                   },
                   itemBuilder: (context, pagePosition) {
-                    return Image.asset(
-                      imagem ?? 'recursos/imagens/rolls.webp',
+                    return Image.network(
+                      Api.urlArquivo(imagens[pagePosition]),
                       fit: BoxFit.cover,
                       width: double.infinity,
                       errorBuilder: (context, error, stackTrace) {
@@ -500,14 +575,18 @@ class _DetalhesState extends State<Detalhes> {
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: PageViewDotIndicator(
               currentItem: _slideSelecionado,
-              count: 1,
+              count: imagens.length,
               unselectedColor: Colors.black26,
               selectedColor: Colors.green,
               duration: const Duration(milliseconds: 200),
               boxShape: BoxShape.circle,
             ),
           ),
-          CartaoDetalhesProduto(produto: _produto),
+          CartaoDetalhesProduto(
+            produto: _produto,
+            curtiu: _curtiu,
+            onCurtir: usuarioLogado ? _alternarFavorito : null,
+          ),
           const Center(
             child: Text(
               'Comentários',

@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:sportcar/componentes/cartao_produto.dart';
+import 'package:sportcar/componentes/escolher_conta.dart';
 import 'package:sportcar/gerenciador_estado.dart';
 import 'package:sportcar/servicos/carros_servico.dart';
 
@@ -26,6 +27,7 @@ class _ProdutosState extends State<Produtos> {
   bool _carregandoProdutos = true;
   bool _carregandoMais = false;
   bool _temMais = true;
+  bool _entrando = false;
 
   int _ultimoId = 0;
   int _versaoConsulta = 0;
@@ -193,126 +195,32 @@ class _ProdutosState extends State<Produtos> {
     await _carregarProdutos(reiniciar: true);
   }
 
-  // Login pela API.
+  // Login: a pessoa escolhe uma das contas do serviço de usuários.
   Future<void> _login() async {
-    final emailController = TextEditingController();
-    final senhaController = TextEditingController();
+    try {
+      final email = await escolherConta(context);
+      if (email == null || !mounted) return;
 
-    String? erroLogin;
-    bool carregando = false;
+      setState(() => _entrando = true);
+      await estadoApp.loginComApi(email: email);
+      if (!mounted) return;
 
-    await showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, atualizarDialog) {
-            return AlertDialog(
-              title: const Text('Entrar na SportCar'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: emailController,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: const InputDecoration(
-                      labelText: 'E-mail',
-                      prefixIcon: Icon(Icons.email),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: senhaController,
-                    obscureText: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Senha',
-                      prefixIcon: Icon(Icons.lock),
-                    ),
-                  ),
-                  if (erroLogin != null) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      erroLogin!,
-                      style: const TextStyle(color: Colors.red),
-                    ),
-                  ],
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: carregando
-                      ? null
-                      : () => Navigator.pop(dialogContext),
-                  child: const Text('Cancelar'),
-                ),
-                ElevatedButton(
-                  onPressed: carregando
-                      ? null
-                      : () async {
-                          if (emailController.text.trim().isEmpty ||
-                              senhaController.text.isEmpty) {
-                            atualizarDialog(() {
-                              erroLogin = 'Preencha e-mail e senha.';
-                            });
-                            return;
-                          }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Olá, ${estadoApp.usuario?.nome ?? ''}!'),
+        ),
+      );
 
-                          atualizarDialog(() {
-                            carregando = true;
-                            erroLogin = null;
-                          });
+      await _carregarProdutos(reiniciar: true);
+    } catch (e) {
+      if (!mounted) return;
 
-                          try {
-                            await estadoApp.loginComApi(
-                              email: emailController.text.trim(),
-                              senha: senhaController.text,
-                            );
-
-                            if (!mounted || !dialogContext.mounted) {
-                              return;
-                            }
-
-                            Navigator.pop(dialogContext);
-
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Login realizado com sucesso!',
-                                ),
-                              ),
-                            );
-
-                            await _carregarProdutos(reiniciar: true);
-                          } catch (e) {
-                            if (!dialogContext.mounted) return;
-
-                            atualizarDialog(() {
-                              carregando = false;
-                              erroLogin = e
-                                  .toString()
-                                  .replaceFirst('Exception: ', '');
-                            });
-                          }
-                        },
-                  child: carregando
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                          ),
-                        )
-                      : const Text('Entrar'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-
-    emailController.dispose();
-    senhaController.dispose();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Não foi possível entrar.')),
+      );
+    } finally {
+      if (mounted) setState(() => _entrando = false);
+    }
   }
 
   // Logout.
@@ -379,14 +287,33 @@ class _ProdutosState extends State<Produtos> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.only(right: 15),
-            child: IconButton(
-              tooltip: usuarioLogado ? 'Sair' : 'Entrar',
-              onPressed: usuarioLogado ? _logout : _login,
-              icon: Icon(
-                usuarioLogado ? Icons.logout : Icons.login,
-              ),
-            ),
+            padding: const EdgeInsets.only(right: 8),
+            child: _entrando
+                ? const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 16),
+                    child: SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        color: Colors.white,
+                      ),
+                    ),
+                  )
+                : usuarioLogado
+                    ? IconButton(
+                        tooltip: 'Sair (${estadoApp.usuario?.nome ?? ''})',
+                        onPressed: _logout,
+                        icon: const Icon(Icons.logout),
+                      )
+                    : TextButton.icon(
+                        onPressed: _login,
+                        style: TextButton.styleFrom(
+                          foregroundColor: Colors.white,
+                        ),
+                        icon: const Icon(Icons.login),
+                        label: const Text('Entrar'),
+                      ),
           ),
         ],
       ),

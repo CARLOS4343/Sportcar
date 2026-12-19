@@ -1,5 +1,5 @@
 name: sportcar
-description: "A new Flutter project."
+description: "SportCar: catálogo de carros esportivos com Flutter e FastAPI."
 publish_to: 'none'
 
 version: 1.0.0+1
@@ -31,8 +31,3 @@ flutter:
 
   assets:
     - recursos/imagens/logo.jpeg
-    - recursos/imagens/rolls.webp
-    - recursos/imagens/mercedes.jpg
-    - recursos/imagens/mercedes2.jpg
-    - recursos/imagens/audiR8.jpeg
-    - recursos/imagens/audiTT.jpeg
